@@ -1,121 +1,96 @@
-"""Fastest maze shortest-path solver.
+"""Maze shortest-path solver for make.fun's fastest-Python bounty.
 
-Reads the single .in file in $MAKEFUN_INPUT_DIR (default /input), which
-holds one or more grid mazes separated by an empty line, and writes one
-answer per maze (fewest moves S to E, or -1) to the matching .out file
-in $MAKEFUN_OUTPUT_DIR (default /output).
+The single .in file in $MAKEFUN_INPUT_DIR (default /input) holds one
+or more grid mazes separated by an empty line. For each maze, write
+the fewest moves from S to E (or -1 when E is unreachable) as one
+line of the matching .out file in $MAKEFUN_OUTPUT_DIR (default
+/output).
 
-Method: bidirectional breadth-first search, one whole level at a time,
-always expanding the smaller frontier. Each maze becomes a byte grid
-with a wall row padded above and below; the newline at each row's end
-is itself a wall, so no move can wrap around an edge and the inner
-loop needs no bounds checks. The grid bytes are mutated in place as the visited set: '.' is an
-open unvisited cell, and 2/3 mark cells visited from S/E (S and E
-themselves are marked before the search starts). A maze with no walls at
-all is answered directly with the Manhattan distance.
+Algorithm: bidirectional breadth-first search, expanding one whole
+level at a time and always expanding the smaller frontier (the two
+sides swap roles instead of duplicating the expansion code). A maze
+becomes a flat byte grid with a wall row padded above and below;
+each row's trailing newline is itself a wall byte, so a step can
+never wrap around an edge and the inner loop needs no bounds
+checks. The grid is mutated in place as the visited set: '.' (46)
+is open and unvisited, and markers 2 and 3 record which side
+reached a cell. A maze with no walls at all is answered directly
+with the Manhattan distance.
 """
 
 import os
 
 
 def solve(chunk):
-    w = chunk.find(b"\n")
-    if w < 0:
-        w = len(chunk)
-    stride = w + 1
-    s = chunk.find(b"S")
-    e = chunk.find(b"E")
+    nl = chunk.find(b"\n")
+    width = nl if nl >= 0 else len(chunk)
+    stride = width + 1
+    start = chunk.find(b"S")
+    exit_ = chunk.find(b"E")
     if chunk.find(b"#") < 0:
-        return abs(s // stride - e // stride) + abs(s % stride - e % stride)
-    g = bytearray(b"#" * stride)
-    g += chunk
-    g += b"#" * (stride + 1)
-    s += stride
-    e += stride
-    g[s] = 2
-    g[e] = 3
-    fa = [s]
-    fb = [e]
-    da = 0
-    db = 0
-    while fa and fb:
-        if len(fa) <= len(fb):
-            total = da + db + 1
-            nf = []
-            ap = nf.append
-            for c in fa:
-                n = c - 1
-                v = g[n]
-                if v == 46:
-                    g[n] = 2
-                    ap(n)
-                elif v == 3:
-                    return total
-                n = c + 1
-                v = g[n]
-                if v == 46:
-                    g[n] = 2
-                    ap(n)
-                elif v == 3:
-                    return total
-                n = c - stride
-                v = g[n]
-                if v == 46:
-                    g[n] = 2
-                    ap(n)
-                elif v == 3:
-                    return total
-                n = c + stride
-                v = g[n]
-                if v == 46:
-                    g[n] = 2
-                    ap(n)
-                elif v == 3:
-                    return total
-            fa = nf
-            da += 1
-        else:
-            total = da + db + 1
-            nf = []
-            ap = nf.append
-            for c in fb:
-                n = c - 1
-                v = g[n]
-                if v == 46:
-                    g[n] = 3
-                    ap(n)
-                elif v == 2:
-                    return total
-                n = c + 1
-                v = g[n]
-                if v == 46:
-                    g[n] = 3
-                    ap(n)
-                elif v == 2:
-                    return total
-                n = c - stride
-                v = g[n]
-                if v == 46:
-                    g[n] = 3
-                    ap(n)
-                elif v == 2:
-                    return total
-                n = c + stride
-                v = g[n]
-                if v == 46:
-                    g[n] = 3
-                    ap(n)
-                elif v == 2:
-                    return total
-            fb = nf
-            db += 1
+        return abs(start // stride - exit_ // stride) + abs(
+            start % stride - exit_ % stride
+        )
+    grid = bytearray(b"#" * stride)
+    grid += chunk
+    grid += b"#" * (stride + 1)
+    start += stride
+    exit_ += stride
+    grid[start] = 2
+    grid[exit_] = 3
+    front_a = [start]
+    front_b = [exit_]
+    depth_a = 0
+    depth_b = 0
+    mark_a = 2
+    mark_b = 3
+    while front_a and front_b:
+        if len(front_a) > len(front_b):
+            front_a, front_b = front_b, front_a
+            depth_a, depth_b = depth_b, depth_a
+            mark_a, mark_b = mark_b, mark_a
+        total = depth_a + depth_b + 1
+        nxt = []
+        append = nxt.append
+        for cell in front_a:
+            nb = cell - 1
+            v = grid[nb]
+            if v == 46:  # '.'
+                grid[nb] = mark_a
+                append(nb)
+            elif v == mark_b:
+                return total
+            nb = cell + 1
+            v = grid[nb]
+            if v == 46:
+                grid[nb] = mark_a
+                append(nb)
+            elif v == mark_b:
+                return total
+            nb = cell - stride
+            v = grid[nb]
+            if v == 46:
+                grid[nb] = mark_a
+                append(nb)
+            elif v == mark_b:
+                return total
+            nb = cell + stride
+            v = grid[nb]
+            if v == 46:
+                grid[nb] = mark_a
+                append(nb)
+            elif v == mark_b:
+                return total
+        front_a = nxt
+        depth_a += 1
     return -1
 
 
 def main():
     in_dir = os.environ.get("MAKEFUN_INPUT_DIR", "/input")
     out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
-    name = os.listdir(in_dir)[0]
+    names = os.listdir(in_dir)
+    name = next((n for n in names if n.endswith(".in")), names[0])
     with open(os.path.join(in_dir, name), "rb") as f:
         data = f.read()
     answers = [str(solve(chunk)) for chunk in data.rstrip(b"\n").split(b"\n\n")]
